@@ -1,0 +1,18 @@
+{
+  "port": 8080,
+  "mode": "sim",
+  "robot_host": "10.0.0.250",
+  "rosbridge_port": 9090,
+  "robot_web_port": 8000,
+  "sim_speed_mps": 0.3,
+  "sim_time_scale": 1.0,
+  "real_speed_est_mps": 0.2,
+  "load_time_est_s": 40,
+  "unload_time_est_s": 40,
+  "approve_time_est_s": 10,
+  "arrive_tolerance_m": 0.3,
+  "leg_timeout_s": 300,
+  "battery_warn_v": 10.5,
+  "planner_cell_m": 0.1,
+  "planner_inflate_m": 0.15
+}

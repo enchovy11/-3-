@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!-- 학습용 이미지 수집: 카메라 실행 + 초당 rate 장으로 줄여서 save_dir 에 jpg 저장 -->
+<launch>
+  <arg name="save_dir"     default="$(env HOME)/dataset/raw"/>
+  <arg name="rate"         default="2.0"/>     <!-- 초당 저장 장수 -->
+  <arg name="start_camera" default="true"/>    <!-- 카메라가 이미 켜져 있으면 false -->
+  <arg name="image_topic"  default="/camera/rgb/image_raw"/>
+
+  <include if="$(arg start_camera)" file="$(find astra_camera)/launch/dabai_u3.launch"/>
+
+  <node pkg="topic_tools" type="throttle" name="data_collection_throttle"
+        args="messages $(arg image_topic) $(arg rate) /data_collection/image"/>
+
+  <node pkg="image_view" type="image_saver" name="data_collection_saver" output="screen">
+    <remap from="image" to="/data_collection/image"/>
+    <param name="filename_format" value="$(arg save_dir)/img_%04d.jpg"/>
+    <param name="save_all_image"  value="true"/>
+  </node>
+</launch>

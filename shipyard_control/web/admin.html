@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>조선소 자재 운송 통합 관제</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23121821'/%3E%3Cpath d='M5 19V10l7-4.5 7 4.5v9' fill='none' stroke='%23efefef' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M9 19v-4h6v4' fill='none' stroke='%23e76624' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="admin">
+<div class="app" id="app">
+
+  <!-- 상단 바 -->
+  <header class="top">
+    <div class="brand">
+      <div class="logo" id="logo"></div>
+      <div>
+        <b>조선소 자재 운송 통합 관제</b>
+        <small>자율주행 운송 로봇 1대 · 적치 → 운송 → 하역</small>
+      </div>
+    </div>
+    <div class="top-status">
+      <span class="pill" id="modePill"></span>
+      <span class="pill" id="connPill"></span>
+      <span class="pill hide-md" id="battPill"></span>
+    </div>
+    <div class="top-actions">
+      <label class="switch" title="작업자 완료 보고 뒤 관리자 승인 없이 바로 출발하고, 끝나면 다음 오더를 자동으로 시작합니다">
+        <input type="checkbox" id="autoToggle"><span class="track"></span><span>자동 진행</span>
+      </label>
+      <button class="btn icon ghost" id="soundBtn" data-act="toggleSound"></button>
+      <span class="pill hide-md" id="phonePill" title="작업자 화면을 열어 둔 휴대폰 수"></span>
+      <button class="btn sm" data-act="openCheck" id="checkBtn" title="시연 전에 로봇·맵·스테이션·작업자 휴대폰 상태를 한눈에 확인합니다"></button>
+      <button class="btn sm" data-act="openWorker" id="workerBtn" title="작업자 휴대폰 접속 주소와 QR 코드"></button>
+      <button class="btn icon" data-act="openSettings" id="settingsBtn" title="설정"></button>
+      <div class="clock"><b id="clockT">--:--:--</b><small id="clockD"></small></div>
+    </div>
+  </header>
+
+  <!-- 현재 상황 -->
+  <section class="banner tone-neutral" id="banner" aria-live="polite">
+    <div class="b-row">
+      <div class="b-icon" id="bIcon"></div>
+      <div class="b-main">
+        <div class="b-title" id="bTitle">관제 서버에 연결하는 중…</div>
+        <div class="b-detail" id="bDetail">&nbsp;</div>
+      </div>
+      <div class="b-actions" id="bActions"></div>
+      <button class="estop" data-api="/api/robot/estop" id="estopBtn" title="로봇을 즉시 멈춥니다"></button>
+    </div>
+    <div class="b-sub" id="bSub"></div>
+  </section>
+
+  <!-- 지도 + KPI -->
+  <main class="mainCol">
+    <section class="panel mapPanel">
+      <div class="panel-h">
+        <h2 class="sr-only">작업장 지도 · 운송 일정표</h2>
+        <div class="tabs view-tabs" id="viewTabs" role="tablist">
+          <button data-act="view" data-view="map" class="on" role="tab" id="viewMapBtn"></button>
+          <button data-act="view" data-view="plan" role="tab" id="viewPlanBtn"></button>
+        </div>
+        <span class="chip t-muted" id="mapName"></span>
+        <div class="plan-sum hidden" id="planSum"></div>
+        <div class="spacer"></div>
+        <div class="tools" id="mapTools">
+          <button class="btn sm" data-api="/api/robot/home" id="homeBtn"></button>
+          <select class="inp sm" id="moveSel" title="로봇을 스테이션으로 이동"></select>
+          <button class="btn sm" data-act="pickInit" id="initBtn"></button>
+          <button class="btn sm" data-act="openStations" id="stBtn"></button>
+          <button class="btn sm icon" data-act="fit" id="fitBtn" title="지도 전체 보기"></button>
+        </div>
+      </div>
+      <div class="mapWrap" id="mapWrap">
+        <canvas id="mapCanvas"></canvas>
+        <div class="map-ov mapHint hidden" id="mapHint"></div>
+        <div class="map-ov mapTip hidden" id="mapTip"></div>
+        <div class="map-ov mapPop hidden" id="mapPop"></div>
+        <div class="map-ov mapEmpty hidden" id="mapEmpty"></div>
+        <div class="map-ov mapBottom">
+          <div class="legend" id="legend"></div>
+          <div class="mapInfo" id="mapInfo"></div>
+          <div class="simBox hidden" id="simBox"></div>
+        </div>
+      </div>
+      <div class="planWrap hidden" id="planWrap">
+        <div class="pl-scroll" id="planScroll">
+          <div class="pl-axis" id="planAxis"></div>
+          <div class="pl-rows" id="planRows"></div>
+        </div>
+        <div class="pl-foot">
+          <div class="legend" id="planLegend"></div>
+          <div class="pl-note" id="planNote"></div>
+        </div>
+        <div class="planTip hidden" id="planTip" role="tooltip"></div>
+      </div>
+    </section>
+    <section class="kpis" id="kpis"></section>
+  </main>
+
+  <!-- 알림 · 오더 · 기록 -->
+  <aside class="side">
+    <section class="panel alertsPanel" id="alertsPanel">
+      <div class="panel-h"><h2 id="alertsTitle"></h2><span class="count" id="alertCount">0</span></div>
+      <div class="panel-b" id="alertsBody"></div>
+    </section>
+    <section class="panel ordersPanel">
+      <div class="panel-h">
+        <h2 id="ordersTitle"></h2>
+        <div class="tabs" id="orderTabs">
+          <button data-act="tab" data-tab="live" class="on">진행·대기 <span class="n" id="tabLiveN">0</span></button>
+          <button data-act="tab" data-tab="hist">완료 <span class="n" id="tabHistN">0</span></button>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn sm primary" data-act="newOrder" id="newOrderBtn"></button>
+      </div>
+      <div class="panel-b" id="ordersBody"></div>
+    </section>
+    <section class="panel eventsPanel">
+      <div class="panel-h"><h2 id="eventsTitle"></h2></div>
+      <div class="panel-b" id="eventsBody"></div>
+    </section>
+  </aside>
+</div>
+
+<div class="offline hidden" id="offline"></div>
+<div class="toasts" id="toasts"></div>
+
+<!-- 오더 등록 -->
+<dialog class="modal" id="dlgOrder">
+  <form id="orderForm" autocomplete="off">
+    <div class="m-h"><h2>운송 오더 등록</h2><button type="button" class="btn icon ghost" data-close title="닫기"></button></div>
+    <div class="m-b">
+      <div class="row2">
+        <label class="field" style="flex:2"><span>자재</span>
+          <input name="material" list="matList" maxlength="60" placeholder="예: 강판 P-102" required></label>
+        <label class="field" style="flex:1"><span>수량 (선택)</span>
+          <input name="qty" maxlength="20" placeholder="예: 3장"></label>
+      </div>
+      <datalist id="matList">
+        <option value="강판 P-102"><option value="형강 H-300"><option value="파이프 SP-50"><option value="도료 C-12">
+        <option value="블록 부재 B-07"><option value="용접봉 E-71"><option value="볼트 세트 M20"><option value="보강재 L-75">
+      </datalist>
+      <div class="row2">
+        <label class="field"><span>출발지 (적치)</span><select name="src" required></select></label>
+        <span class="arrow" id="ofArrow"></span>
+        <label class="field"><span>도착지 (하역)</span><select name="dst" required></select></label>
+      </div>
+      <div class="row2">
+        <div class="field"><span>우선순위</span>
+          <div class="seg">
+            <label><input type="radio" name="priority" value="1"><span>긴급</span></label>
+            <label><input type="radio" name="priority" value="2" checked><span>보통</span></label>
+            <label><input type="radio" name="priority" value="3"><span>낮음</span></label>
+          </div>
+        </div>
+        <label class="field"><span>마감 시각 (선택)</span><input type="time" name="due"></label>
+      </div>
+      <label class="field"><span>메모 (선택)</span><input name="note" maxlength="200" placeholder="작업자에게 보일 메모"></label>
+    </div>
+    <div class="m-f">
+      <button type="button" class="btn" data-close>취소</button>
+      <button type="submit" class="btn primary" id="orderSubmit">등록</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 스테이션 관리 -->
+<dialog class="modal wide" id="dlgStations">
+  <div class="m-h"><h2>스테이션 관리</h2><button type="button" class="btn icon ghost" data-close title="닫기"></button></div>
+  <div class="m-b">
+    <p id="stInfo"></p>
+    <table class="tbl">
+      <thead><tr><th title="로봇이 일이 없을 때 돌아가는 곳">대기 장소</th><th>이름</th><th>종류</th><th>위치 (x, y) · 도착 방향</th><th></th></tr></thead>
+      <tbody id="stRows"></tbody>
+    </table>
+    <div class="addRow">
+      <input class="inp sm" id="newStName" maxlength="30" placeholder="새 스테이션 이름">
+      <select class="inp sm" id="newStKind" style="width:auto"></select>
+      <button class="btn sm" data-act="addStMap" id="addStMapBtn"></button>
+      <button class="btn sm" data-act="addStRobot" id="addStRobotBtn"></button>
+    </div>
+    <p class="hint">위치 지정: 지도에서 스테이션 자리를 누른 채, 로봇이 도착했을 때 바라볼 방향으로 끌었다 놓으세요. 그냥 클릭하면 방향은 그대로 둡니다.</p>
+  </div>
+  <div class="m-f"><button type="button" class="btn" data-close>닫기</button></div>
+</dialog>
+
+<!-- 설정 -->
+<dialog class="modal" id="dlgSettings">
+  <div class="m-h"><h2>설정</h2><button type="button" class="btn icon ghost" data-close title="닫기"></button></div>
+  <div class="m-b">
+    <div class="m-sec">
+      <h3 id="setRobotH">로봇 연결</h3>
+      <div class="seg" style="margin-bottom:12px">
+        <label><input type="radio" name="modeSel" value="sim"><span>가상 로봇</span></label>
+        <label><input type="radio" name="modeSel" value="real"><span>실제 로봇 (LIMO)</span></label>
+      </div>
+      <label class="field"><span>LIMO IP 주소</span><input id="robotHost" placeholder="예: 10.0.0.250" maxlength="64"></label>
+      <div class="btn-row"><button class="btn primary" data-act="applyMode">연결 적용</button><span class="muted" id="connInfo"></span></div>
+      <p class="hint">실제 로봇: LIMO 바탕화면 web_dashboard 폴더에서 1번(로봇 기동)과 2번(web_navigation_diff)을 먼저 실행하고, 노트북과 LIMO를 같은 Wi-Fi에 연결하세요.</p>
+    </div>
+    <div class="m-sec">
+      <h3>진행 방식</h3>
+      <label class="switch"><input type="checkbox" id="autoToggle2"><span class="track"></span><span>자동 진행</span></label>
+      <p class="hint">켜면 작업자가 적치 완료를 누르는 즉시 출발하고, 하역이 끝나면 다음 오더를 자동으로 시작합니다. 끄면 출발과 다음 오더를 관리자가 직접 승인합니다.</p>
+    </div>
+    <div class="m-sec">
+      <h3>대기 장소</h3>
+      <select class="inp" id="homeSel"></select>
+    </div>
+    <div class="m-sec" id="simSec">
+      <h3>가상 로봇 속도</h3>
+      <div class="seg" id="speedSeg"></div>
+      <p class="hint">시연 연습용입니다. 빠르게 하면 이동과 예상 시간이 함께 빨라집니다.</p>
+    </div>
+    <div class="m-sec">
+      <h3>시연 도우미</h3>
+      <div class="btn-row">
+        <button class="btn primary" data-act="openCheck">시연 전 점검</button>
+        <button class="btn" data-api="/api/demo/seed" data-ok="샘플 오더를 만들었습니다">샘플 오더 만들기</button>
+        <button class="btn danger" data-api="/api/demo/reset" data-confirm="모든 오더와 작업 기록을 지웁니다. 스테이션은 그대로 둡니다. 초기화할까요?" data-ok="운송 기록을 초기화했습니다">운송 기록 초기화</button>
+      </div>
+      <p class="hint">시연 전 점검 창의 [시연 준비]를 누르면 기록 초기화 → 샘플 오더 만들기 → 로봇 대기 장소 복귀를 한 번에 합니다.</p>
+    </div>
+  </div>
+  <div class="m-f"><button type="button" class="btn" data-close>닫기</button></div>
+</dialog>
+
+<!-- 시연 전 점검 -->
+<dialog class="modal wide" id="dlgCheck">
+  <div class="m-h"><h2 style="flex:none">시연 전 점검</h2><span class="chip" id="checkSum"></span><div class="spacer"></div><button type="button" class="btn icon ghost" data-close title="닫기"></button></div>
+  <div class="m-b">
+    <ul class="checks" id="checkList"></ul>
+  </div>
+  <div class="m-f">
+    <span class="muted chk-upd" id="checkUpd"></span>
+    <div class="spacer"></div>
+    <button type="button" class="btn" data-act="prepare" id="prepareBtn" title="운송 기록을 지우고 샘플 오더를 만든 뒤 로봇을 대기 장소로 보냅니다"></button>
+    <button type="button" class="btn" data-close>닫기</button>
+  </div>
+</dialog>
+
+<!-- 작업자 화면 안내 -->
+<dialog class="modal" id="dlgWorker">
+  <div class="m-h"><h2>작업자 화면 접속</h2><button type="button" class="btn icon ghost" data-close title="닫기"></button></div>
+  <div class="m-b">
+    <p>작업자는 휴대폰 브라우저로 아래 주소에 접속해 자기 스테이션을 고릅니다. 휴대폰과 이 노트북이 같은 Wi-Fi에 있어야 합니다.</p>
+    <ul class="urls" id="workerUrls"></ul>
+    <p>스테이션별 바로가기 (이 PC에서 미리보기)</p>
+    <div class="st-links" id="stLinks"></div>
+  </div>
+  <div class="m-f">
+    <a class="btn" href="/qr" target="_blank" rel="noopener" id="qrLink"></a>
+    <button type="button" class="btn" data-close>닫기</button>
+  </div>
+</dialog>
+
+<script src="/js/common.js"></script>
+<script src="/js/admin.js"></script>
+</body>
+</html>

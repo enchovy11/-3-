@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<!--
+  웹 대시보드에서 목적지를 지정해 자율주행 (diff 기준)
+    roslaunch limo_bringup limo_navigation_diff_web.launch
+    → 브라우저: http://<LIMO_IP>:8000
+
+  선행: limo_start.launch 가 먼저 실행되어 있어야 함 (기존 navigation 과 동일)
+  옵션:
+    map:=<이름>      maps/<이름>.yaml 사용 (기본 test_map)
+    recovery:=true   장애물 후진 복구 버전(limo_navigation_diff_recovery.launch) 사용
+    use_rviz:=true   RViz 도 함께 띄움
+    ekf:=robot_pose_ekf  이전 오도메트리 보정 방식 (기본: robot_localization)
+-->
+<launch>
+	<arg name="map" default="test_map"/>
+	<arg name="recovery" default="false"/>
+	<arg name="use_rviz" default="false"/>
+	<arg name="ekf" default="robot_localization"/>   <!-- 이전 방식: ekf:=robot_pose_ekf -->
+	<arg name="web_port" default="8000"/>
+	<arg name="bridge_port" default="9090"/>
+
+	<!-- 기존 navigation (amcl + map_server + move_base) 그대로 사용 -->
+	<include unless="$(arg recovery)" file="$(find limo_bringup)/launch/limo_navigation_diff.launch">
+		<arg name="use_rviz" value="$(arg use_rviz)"/>
+		<arg name="map" value="$(arg map)"/>
+		<arg name="ekf" value="$(arg ekf)"/>
+	</include>
+	<include if="$(arg recovery)" file="$(find limo_bringup)/launch/limo_navigation_diff_recovery.launch">
+		<arg name="use_rviz" value="$(arg use_rviz)"/>
+		<arg name="map" value="$(arg map)"/>
+		<arg name="ekf" value="$(arg ekf)"/>
+	</include>
+
+	<!-- 브라우저 ↔ ROS 연결 (WebSocket) -->
+	<include file="$(find rosbridge_server)/launch/rosbridge_websocket.launch">
+		<arg name="port" value="$(arg bridge_port)"/>
+	</include>
+
+	<!-- 대시보드 페이지 + 맵 저장 API -->
+	<node pkg="limo_bringup" type="web_server.py" name="nav_web_server" output="screen">
+		<param name="port" value="$(arg web_port)"/>
+		<param name="root" value="$(find limo_bringup)/web"/>
+		<param name="maps_dir" value="$(find limo_bringup)/maps"/>
+		<param name="active_map" value="$(arg map)"/>
+		<param name="mode" value="navigation"/>
+	</node>
+</launch>

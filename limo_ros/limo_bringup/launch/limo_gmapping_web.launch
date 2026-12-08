@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!--
+  웹 대시보드로 맵 만들기 (gmapping)
+    roslaunch limo_bringup limo_start.launch pub_odom_tf:=false   (start_mapping.sh 와 동일)
+    roslaunch limo_bringup limo_gmapping_web.launch
+    → 브라우저: http://<LIMO_IP>:8000  → [맵 저장] 에서 이름 지정 후 저장
+
+  저장 위치: limo_bringup/maps/<이름>.yaml / .pgm
+  저장한 맵으로 주행: roslaunch limo_bringup limo_navigation_diff_web.launch map:=<이름>
+-->
+<launch>
+	<arg name="use_rviz" default="false"/>
+	<arg name="ekf" default="robot_localization"/>   <!-- 이전 방식: ekf:=robot_pose_ekf -->
+	<arg name="web_port" default="8000"/>
+	<arg name="bridge_port" default="9090"/>
+
+	<include file="$(find limo_bringup)/launch/limo_gmapping.launch">
+		<arg name="use_rviz" value="$(arg use_rviz)"/>
+		<arg name="ekf" value="$(arg ekf)"/>
+	</include>
+
+	<include file="$(find rosbridge_server)/launch/rosbridge_websocket.launch">
+		<arg name="port" value="$(arg bridge_port)"/>
+	</include>
+
+	<node pkg="limo_bringup" type="web_server.py" name="nav_web_server" output="screen">
+		<param name="port" value="$(arg web_port)"/>
+		<param name="root" value="$(find limo_bringup)/web"/>
+		<param name="maps_dir" value="$(find limo_bringup)/maps"/>
+		<param name="active_map" value=""/>
+		<param name="mode" value="mapping"/>
+	</node>
+</launch>

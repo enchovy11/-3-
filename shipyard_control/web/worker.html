@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>작업자 화면 · 조선소 자재 운송</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23121821'/%3E%3Ccircle cx='12' cy='9' r='3.5' fill='none' stroke='%23efefef' stroke-width='2'/%3E%3Cpath d='M5.5 19.5a6.5 6.5 0 0 1 13 0' fill='none' stroke='%23e76624' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="worker">
+
+<!-- 스테이션 고르기 -->
+<div class="w-app hidden" id="vChoose">
+  <header class="w-brand"><span class="logo" id="chLogo"></span><div><b>작업자 화면</b><small>조선소 자재 운송 관제</small></div></header>
+  <h1 class="w-h1">내 작업 스테이션을 고르세요</h1>
+  <p class="w-lead" id="chLead">고른 스테이션은 이 휴대폰에 기억됩니다.</p>
+  <div class="w-list" id="chList"></div>
+  <p class="w-foot" id="chFoot"></p>
+</div>
+
+<!-- 스테이션 화면 -->
+<div class="w-app hidden" id="vStation">
+  <header class="w-top">
+    <div class="w-st">
+      <b id="wName"></b>
+      <small><span id="wKind"></span><button class="w-link" data-act="choose" id="wChange">스테이션 변경</button></small>
+    </div>
+    <span class="w-conn" id="wConn" title="관제 서버 연결"></span>
+    <button class="w-estop" data-act="estop" id="wEstop" title="로봇을 즉시 멈춥니다"></button>
+  </header>
+
+  <button class="w-sound hidden" data-act="unlockSound" id="wSound"></button>
+
+  <section class="w-hero tone-neutral" id="wHero" aria-live="polite">
+    <div class="w-hero-ic" id="wHeroIc"></div>
+    <div class="w-hero-t" id="wHeroT">관제 서버에 연결하는 중…</div>
+    <div class="w-hero-d" id="wHeroD"></div>
+    <div class="w-eta hidden" id="wEta"><div class="bar"><i id="wEtaBar"></i></div><span id="wEtaT"></span></div>
+  </section>
+
+  <section class="w-task hidden" id="wTask"></section>
+
+  <button class="w-main hidden" id="wMain" data-act="main"></button>
+  <p class="w-main-hint hidden" id="wMainHint"></p>
+
+  <button class="w-issue" data-act="issue" id="wIssue"></button>
+
+  <section class="w-next hidden" id="wNext"></section>
+
+  <p class="w-foot" id="wFoot"></p>
+</div>
+
+<!-- 완료 확인 -->
+<div class="sheet hidden" id="shConfirm">
+  <div class="sheet-b">
+    <h2 id="cfT"></h2>
+    <p id="cfD"></p>
+    <div class="sheet-acts">
+      <button class="w-main" id="cfYes" data-act="confirmYes"></button>
+      <button class="w-sec" data-act="closeSheet">아니요, 아직입니다</button>
+    </div>
+  </div>
+</div>
+
+<!-- 문제 보고 -->
+<div class="sheet hidden" id="shIssue">
+  <div class="sheet-b">
+    <h2>관리자에게 문제 알리기</h2>
+    <p>해당하는 내용을 누르면 바로 전송됩니다.</p>
+    <div class="opts" id="issueOpts"></div>
+    <div class="opt-row">
+      <input class="inp" id="issueText" maxlength="200" placeholder="직접 입력 (예: 지게차 통행 중)">
+      <button class="btn primary" data-act="issueSend">보내기</button>
+    </div>
+    <button class="w-sec" data-act="closeSheet">닫기</button>
+  </div>
+</div>
+
+<!-- 보고 완료 -->
+<div class="w-done hidden" id="wDone">
+  <div>
+    <div class="big" id="wDoneIc"></div>
+    <div class="w-done-t" id="wDoneT"></div>
+    <div class="w-done-d" id="wDoneD"></div>
+  </div>
+</div>
+
+<div class="offline hidden" id="offline"></div>
+<div class="toasts" id="toasts"></div>
+
+<script src="/js/common.js"></script>
+<script src="/js/worker.js"></script>
+</body>
+</html>

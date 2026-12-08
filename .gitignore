@@ -1,0 +1,28 @@
+# catkin 빌드 결과 (각자 catkin_make 로 만듦)
+build/
+devel/
+install/
+
+# 큰 모델 파일 (GitHub 100MB 제한) — 받는 곳은 DEVELOP.md 참고
+*.weights
+*.pt
+*.pth
+*.onnx
+*.engine
+*.h5
+
+# 녹화 데이터
+*.bag
+*.bag.active
+
+# 파이썬 / 편집기 / 로그
+*.pyc
+__pycache__/
+.idea/
+.vscode/
+*.swp
+*~
+*.log
+
+# 관제 서버 실행 기록 (오더·작업 기록 DB)
+shipyard_control/data/

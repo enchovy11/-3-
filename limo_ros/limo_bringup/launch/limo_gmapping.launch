@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<launch>
+    <!-- 오도메트리 보정 방식 (웹 대시보드 *_web.launch 는 robot_localization 을 넘겨줌)
+         ekf:=robot_localization : odom + IMU(yaw, yaw rate) 융합, param/ekf.yaml (Desktop limo_ros 사본 방식)
+         ekf:=robot_pose_ekf (기본) : 기존 방식 (바탕화면 바로가기는 이 방식으로 실행됨) -->
+    <arg name="ekf" default="robot_pose_ekf"/>
+    <include if="$(eval ekf == 'robot_localization')" file="$(find limo_bringup)/launch/limo_ekf.launch"/>
+
+    <!-- use robot pose ekf to provide odometry-->
+    <node if="$(eval ekf == 'robot_pose_ekf')" pkg="robot_pose_ekf" name="robot_pose_ekf" type="robot_pose_ekf">
+        <param name="output_frame" value="odom" />
+        <param name="base_footprint_frame" value="base_link"/>
+        <!--<remap from="imu_data" to="imu" />-->
+    </node>
+
+    <node pkg="gmapping" type="slam_gmapping" name="slam_gmapping" output="screen">
+      <param name="map_update_interval" value="5.0"/>
+      <param name="maxUrange" value="16.0"/>
+      <param name="sigma" value="0.05"/>
+      <param name="kernelSize" value="1"/>
+      <param name="lstep" value="0.05"/>
+      <param name="astep" value="0.05"/>
+      <param name="iterations" value="5"/>
+      <param name="lsigma" value="0.075"/>
+      <param name="ogain" value="3.0"/>
+      <param name="lskip" value="0"/>
+      <param name="srr" value="0.1"/>
+      <param name="srt" value="0.2"/>
+      <param name="str" value="0.1"/>
+      <param name="stt" value="0.2"/>
+      <param name="linearUpdate" value="1.0"/>
+      <param name="angularUpdate" value="0.5"/>
+      <param name="temporalUpdate" value="3.0"/>
+      <param name="resampleThreshold" value="0.5"/>
+      <param name="particles" value="30"/>
+      <param name="xmin" value="-50.0"/>
+      <param name="ymin" value="-50.0"/>
+      <param name="xmax" value="50.0"/>
+      <param name="ymax" value="50.0"/>
+      <param name="delta" value="0.05"/>
+      <param name="llsamplerange" value="0.01"/>
+      <param name="llsamplestep" value="0.01"/>
+      <param name="lasamplerange" value="0.005"/>
+      <param name="lasamplestep" value="0.005"/>
+    </node>
+
+     <!-- 웹 대시보드로 볼 때는 use_rviz:=false 로 꺼서 Nano 자원을 아낌 -->
+     <arg name="use_rviz" default="true"/>
+     <node if="$(arg use_rviz)" pkg="rviz"  type="rviz"  name="rviz"  args="-d $(find limo_bringup)/rviz/gmapping.rviz" />
+
+</launch>

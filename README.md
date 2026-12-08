@@ -52,3 +52,8 @@
 ## 기간
 
 2026.11.30 ~ 2026.12.18 (3주)
+
+## 개발 안내
+
+저장소 구성, 협업 규칙(브랜치·Pull Request), 로봇 없이 시험하는 방법, 새 LIMO 설치 방법은 **[DEVELOP.md](DEVELOP.md)** 를 보세요.
+관제 대시보드 사용법과 시연 진행은 [shipyard_control/README.md](shipyard_control/README.md), [shipyard_control/DEMO.md](shipyard_control/DEMO.md) 에 있습니다.

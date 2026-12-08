@@ -1,0 +1,53 @@
+<?xml version="1.0"?>
+<launch>
+
+    <!-- 오도메트리 보정 방식 (웹 대시보드 *_web.launch 는 robot_localization 을 넘겨줌)
+         ekf:=robot_localization : odom + IMU 융합, param/ekf.yaml
+         ekf:=robot_pose_ekf (기본) : 기존 방식 (바탕화면 바로가기는 이 방식으로 실행됨) -->
+    <arg name="ekf" default="robot_pose_ekf"/>
+    <include if="$(eval ekf == 'robot_localization')" file="$(find limo_bringup)/launch/limo_ekf.launch"/>
+
+	 <!-- use robot pose ekf to provide odometry-->
+    <node if="$(eval ekf == 'robot_pose_ekf')" pkg="robot_pose_ekf" name="robot_pose_ekf" type="robot_pose_ekf">
+        <param name="output_frame" value="odom" />
+        <param name="base_footprint_frame" value="base_link"/>
+        <remap from="imu_data" to="imu" />
+    </node>
+
+
+    <node pkg="amcl" type="amcl" name="amcl" output="screen">
+        <rosparam file="$(find limo_bringup)/param/amcl_params_diff.yaml" command="load" />
+        <param name="initial_pose_x"            value="0"/>
+		<param name="initial_pose_y"            value="0"/>
+		<param name="initial_pose_a"            value="0"/>
+	</node>      
+
+    <!--  ************** map server ***************  -->
+    <!-- 사용할 맵 이름 (maps/<map>.yaml). 예: map:=map_20261208_1030 -->
+    <arg name="map" default="test_map"/>
+    <node pkg="map_server" type="map_server" name="map_server" args="$(find limo_bringup)/maps/$(arg map).yaml" output="screen" >
+    <param name="frame_id" value="map"/>
+    </node>
+    <!--  ************** Navigation *************** -->
+	<node pkg="move_base" type="move_base" respawn="false" name="move_base" output="screen">
+  	  	<rosparam file="$(find limo_bringup)/param/diff/costmap_common_params.yaml" command="load" ns="global_costmap" />
+  	 	<rosparam file="$(find limo_bringup)/param/diff/costmap_common_params.yaml" command="load" ns="local_costmap" />
+  		<rosparam file="$(find limo_bringup)/param/diff/local_costmap_params.yaml" command="load" />
+  		<rosparam file="$(find limo_bringup)/param/diff/global_costmap_params.yaml" command="load" />
+  		<rosparam file="$(find limo_bringup)/param/diff/planner.yaml" command="load" />
+
+		<param name="base_global_planner" value="global_planner/GlobalPlanner" />
+		<param name="planner_frequency" value="1.0" />
+		<param name="planner_patience" value="5.0" />
+		<param name="base_local_planner" value="base_local_planner/TrajectoryPlannerROS" />
+		<param name="controller_frequency" value="5.0" />
+		<param name="controller_patience" value="15.0" />
+        	<param name="clearing_rotation_allowed" value="true" />
+	</node> 
+
+	<!--  **************** Visualisation ****************  -->
+	<!-- 웹 대시보드로 목적지를 줄 때는 use_rviz:=false 로 꺼서 Nano 자원을 아낌 -->
+	<arg name="use_rviz" default="true"/>
+	<node if="$(arg use_rviz)" name="rviz" pkg="rviz" type="rviz" args="-d $(find limo_bringup)/rviz/navigation_diff.rviz"/>
+</launch>
+

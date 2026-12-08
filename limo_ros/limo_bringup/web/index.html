@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>LIMO 목적지 주행</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #2a3038; --text: #e6e9ee; --muted: #8b95a3;
+    --accent: #3d8bfd; --ok: #2fb67c; --warn: #e0a63a; --bad: #e5534b; --init: #b07cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 -apple-system, "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  body { display: grid; grid-template-columns: 1fr 300px; height: 100vh; }
+  @media (max-width: 800px) { body { grid-template-columns: 1fr; grid-template-rows: 60vh auto; height: auto; } }
+
+  #mapWrap { position: relative; overflow: hidden; background: #0b0d10; touch-action: none; }
+  #map { display: block; width: 100%; height: 100%; }
+  #mapMsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); pointer-events: none; text-align: center; padding: 20px; }
+  #zoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+  #zoom button { width: 36px; height: 36px; padding: 0; font-size: 18px; }
+  #hint { position: absolute; left: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(15,18,22,.85); border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  #toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 14px;
+    border-radius: 6px; background: #222831; border: 1px solid var(--line); opacity: 0; transition: opacity .2s; }
+  #toast.show { opacity: 1; }
+
+  aside { background: var(--panel); border-left: 1px solid var(--line); padding: 14px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 14px; }
+  section { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  h2 { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-variant-numeric: tabular-nums; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); flex: none; }
+  .dot.ok { background: var(--ok); }
+  #navState { font-size: 18px; font-weight: 600; margin-bottom: 4px; }
+  #navState.active { color: var(--accent); } #navState.ok { color: var(--ok); }
+  #navState.bad { color: var(--bad); } #navState.idle { color: var(--muted); }
+
+  button { background: #222831; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 9px 10px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #3a424d; }
+  button.on { border-color: var(--accent); background: #1a2a44; }
+  button.init.on { border-color: var(--init); background: #2a1f44; }
+  button.stop { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 700; width: 100%; padding: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  input { background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 7px 8px; font: inherit; min-width: 0; flex: 1; }
+
+  #presets { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  .preset { display: flex; gap: 6px; }
+  .preset .go { flex: 1; text-align: left; }
+  .preset .go small { color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .preset .del { width: 34px; padding: 0; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 12px; }
+  .badge { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #222831; font-weight: 500; }
+  .badge.mapping { background: #3a2d12; color: var(--warn); }
+  #mapList { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+  .mapItem { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px;
+    border: 1px solid var(--line); border-radius: 6px; font-size: 13px; cursor: pointer; }
+  .mapItem:hover { border-color: #3a424d; }
+  .mapItem small { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mapItem .tag { color: var(--ok); font-size: 11px; margin-left: 4px; }
+  body.mapping .navOnly { display: none; }
+</style>
+</head>
+<body>
+
+<div id="mapWrap">
+  <canvas id="map"></canvas>
+  <div id="mapMsg">ROS 연결 대기 중…</div>
+  <div id="hint">드래그: 지도 이동 · 휠: 확대/축소</div>
+  <div id="zoom">
+    <button id="zIn" title="확대">+</button>
+    <button id="zOut" title="축소">−</button>
+    <button id="zFit" title="맞춤" style="font-size:13px">⤢</button>
+  </div>
+  <div id="toast"></div>
+</div>
+
+<aside>
+  <section>
+    <h2>연결</h2>
+    <div class="row" style="margin-bottom:8px"><span class="dot" id="connDot"></span><span id="connText">연결 안 됨</span></div>
+    <div class="row">
+      <input id="wsUrl" spellcheck="false">
+      <button id="reconnect">연결</button>
+    </div>
+  </section>
+
+  <section class="navOnly">
+    <h2>주행 상태</h2>
+    <div id="navState" class="idle">대기</div>
+    <div class="kv">
+      <span>현재 위치</span><span id="poseText">-</span>
+      <span>목적지</span><span id="goalText">-</span>
+      <span>남은 거리</span><span id="distText">-</span>
+    </div>
+  </section>
+
+  <section class="navOnly">
+    <h2>명령</h2>
+    <div class="grid2" style="margin-bottom:8px">
+      <button id="modeGoal">📍 목적지 지정</button>
+      <button id="modeInit" class="init">🧭 초기 위치</button>
+    </div>
+    <button class="stop" id="stopBtn">■ 주행 취소 / 정지</button>
+  </section>
+
+  <section class="navOnly">
+    <h2>저장된 목적지</h2>
+    <div id="presets"></div>
+    <div class="grid2">
+      <button id="saveGoal">마지막 목적지 저장</button>
+      <button id="saveHere">현재 위치 저장</button>
+    </div>
+    <div class="grid2" style="margin-top:6px">
+      <button id="exportP">내보내기</button>
+      <button id="importP">가져오기</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>맵 <span id="modeBadge" class="badge"></span></h2>
+    <div class="row" style="margin-bottom:6px">
+      <input id="mapName" spellcheck="false" placeholder="맵 이름 (영문/숫자/_/-)">
+      <button id="saveMap">💾 저장</button>
+    </div>
+    <div class="empty" style="margin-bottom:8px">지금 보이는 /map 을 maps/ 폴더에 저장 · 같은 이름은 확인 후 덮어쓰고 기존 파일은 maps/backup/ 으로 이동</div>
+    <div id="mapList"></div>
+  </section>
+</aside>
+
+<script src="roslib.min.js"></script>
+<script>
+if (typeof ROSLIB === 'undefined') {           // 로컬 파일이 없으면 CDN 시도
+  document.write('<script src="https://cdn.jsdelivr.net/npm/roslib@1.4.1/build/roslib.min.js"><\/script>');
+}
+</script>
+<script>
+'use strict';
+// ───────────────────────── 설정 ─────────────────────────
+const TOPIC = {
+  map:      '/map',
+  pose:     '/amcl_pose',
+  tfPose:   '/nav_web_server/robot_pose',
+  goal:     '/move_base_simple/goal',
+  curGoal:  '/move_base/current_goal',
+  plan:     '/move_base/GlobalPlanner/plan',
+  status:   '/move_base/status',
+  cancel:   '/move_base/cancel',
+  initPose: '/initialpose',
+  cmdVel:   '/cmd_vel',
+};
+const ROBOT_RADIUS = 0.18;   // [m] 지도 위 로봇 표시 크기
+const STATUS = {             // actionlib_msgs/GoalStatus
+  0: ['대기 중', 'active'], 1: ['주행 중', 'active'], 2: ['취소됨', 'idle'], 3: ['도착', 'ok'],
+  4: ['실패 (경로 없음/막힘)', 'bad'], 5: ['거부됨', 'bad'], 6: ['취소 중', 'idle'],
+  7: ['취소 중', 'idle'], 8: ['취소됨', 'idle'], 9: ['연결 끊김', 'bad'],
+};
+
+const $ = id => document.getElementById(id);
+const canvas = $('map'), ctx = canvas.getContext('2d');
+
+// ───────────────────────── 상태 ─────────────────────────
+let ros = null, pubs = {};
+let map = null;            // {w,h,res,ox,oy, img(canvas), cx0,cy0,cw,ch}
+let robot = null;          // {x,y,yaw}
+let goal = null;           // {x,y,yaw}
+let plan = [];             // [[x,y],...]
+let mode = 'pan';          // pan | goal | init
+let view = { s: 1, tx: 0, ty: 0 };
+let drag = null;           // 진행 중인 드래그
+
+// ───────────────────────── 좌표 변환 ─────────────────────────
+// 이미지 좌표(ix,iy): 지도 격자 기준, y는 아래로 증가 (row 0 = 맨 아래)
+const w2i = (x, y) => [(x - map.ox) / map.res, map.h - (y - map.oy) / map.res];
+const i2w = (ix, iy) => [map.ox + ix * map.res, map.oy + (map.h - iy) * map.res];
+const i2s = (ix, iy) => [view.tx + view.s * ix, view.ty + view.s * iy];
+const s2i = (sx, sy) => [(sx - view.tx) / view.s, (sy - view.ty) / view.s];
+const w2s = (x, y) => i2s(...w2i(x, y));
+const s2w = (sx, sy) => i2w(...s2i(sx, sy));
+const yawOf = q => Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
+const quat = yaw => ({ x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) });
+const fmt = p => p ? `${p.x.toFixed(2)}, ${p.y.toFixed(2)}  ${(p.yaw * 180 / Math.PI).toFixed(0)}°` : '-';
+
+// ───────────────────────── ROS 연결 ─────────────────────────
+function defaultUrl() {
+  const saved = localStorage.getItem('limo.wsUrl');
+  if (saved) return saved;
+  return `ws://${location.hostname || 'localhost'}:9090`;
+}
+$('wsUrl').value = defaultUrl();
+
+let retryTimer = null;
+function connect() {
+  clearTimeout(retryTimer);
+  if (ros) { ros.removeAllListeners(); try { ros.close(); } catch (e) {} }
+  const url = $('wsUrl').value.trim();
+  localStorage.setItem('limo.wsUrl', url);
+  setConn(false, '연결 중…');
+  ros = new ROSLIB.Ros({ url });
+  ros.on('connection', () => { setConn(true, '연결됨'); setup(); });
+  ros.on('error', () => setConn(false, '연결 실패 — 3초 후 재시도'));
+  ros.on('close', () => {
+    setConn(false, '연결 끊김 — 3초 후 재시도');
+    retryTimer = setTimeout(connect, 3000);
+  });
+}
+function setConn(ok, text) {
+  $('connDot').classList.toggle('ok', ok);
+  $('connText').textContent = text;
+  if (!ok && !map) $('mapMsg').textContent = 'ROS 연결 대기 중…';
+}
+$('reconnect').onclick = connect;
+
+function topic(name, type, opts = {}) {
+  return new ROSLIB.Topic(Object.assign({ ros, name, messageType: type }, opts));
+}
+
+function setup() {
+  // 발행자는 미리 advertise 해 둬야 첫 메시지가 유실되지 않음
+  pubs = {
+    goal:   topic(TOPIC.goal, 'geometry_msgs/PoseStamped'),
+    init:   topic(TOPIC.initPose, 'geometry_msgs/PoseWithCovarianceStamped'),
+    cancel: topic(TOPIC.cancel, 'actionlib_msgs/GoalID'),
+    cmd:    topic(TOPIC.cmdVel, 'geometry_msgs/Twist'),
+  };
+  Object.values(pubs).forEach(p => p.advertise());
+
+  if (!map) $('mapMsg').textContent = '지도 수신 중… (navigation 또는 gmapping launch 실행 여부 확인)';
+  topic(TOPIC.map, 'nav_msgs/OccupancyGrid', { compression: 'png' }).subscribe(onMap);
+
+  // 로봇 위치: web_server 가 TF(map→base_link)로 계산한 값을 우선 사용 (맵 작성 중에도 동작).
+  // 그 토픽이 2초 이상 없으면 /amcl_pose 로 대체.
+  const setRobot = p => { robot = { x: p.position.x, y: p.position.y, yaw: yawOf(p.orientation) }; updateText(); draw(); };
+  let tfPoseAt = 0;
+  topic(TOPIC.tfPose, 'geometry_msgs/PoseStamped', { throttle_rate: 100 })
+    .subscribe(m => { tfPoseAt = Date.now(); setRobot(m.pose); });
+  topic(TOPIC.pose, 'geometry_msgs/PoseWithCovarianceStamped', { throttle_rate: 200 })
+    .subscribe(m => { if (Date.now() - tfPoseAt > 2000) setRobot(m.pose.pose); });
+
+  topic(TOPIC.curGoal, 'geometry_msgs/PoseStamped').subscribe(m => {   // RViz 등 다른 곳에서 준 목표도 표시
+    goal = { x: m.pose.position.x, y: m.pose.position.y, yaw: yawOf(m.pose.orientation) };
+    updateText(); draw();
+  });
+
+  topic(TOPIC.plan, 'nav_msgs/Path', { throttle_rate: 1000 }).subscribe(m => {
+    const step = Math.max(1, Math.floor(m.poses.length / 300));
+    plan = m.poses.filter((_, i) => i % step === 0).map(p => [p.pose.position.x, p.pose.position.y]);
+    draw();
+  });
+
+  topic(TOPIC.status, 'actionlib_msgs/GoalStatusArray', { throttle_rate: 500 }).subscribe(m => {
+    const el = $('navState');
+    if (!m.status_list.length) { el.textContent = '대기'; el.className = 'idle'; return; }
+    const s = m.status_list[m.status_list.length - 1].status;
+    const [label, cls] = STATUS[s] || ['알 수 없음', 'idle'];
+    el.textContent = label; el.className = cls;
+    if (s === 3 || s === 2 || s === 8) { plan = []; draw(); }
+  });
+}
+
+// ───────────────────────── 지도 ─────────────────────────
+function onMap(m) {
+  const { width: w, height: h, resolution: res, origin } = m.info;
+  const d = m.data;
+  // 알려진 영역만 잘라서 그림 (1984x1984 같은 큰 지도 대비)
+  let minC = w, maxC = -1, minR = h, maxR = -1;
+  for (let r = 0; r < h; r++) {
+    const base = r * w;
+    for (let c = 0; c < w; c++) {
+      if (d[base + c] !== -1) {
+        if (c < minC) minC = c; if (c > maxC) maxC = c;
+        if (r < minR) minR = r; if (r > maxR) maxR = r;
+      }
+    }
+  }
+  if (maxC < 0) { minC = 0; maxC = w - 1; minR = 0; maxR = h - 1; }
+  const pad = 20;
+  minC = Math.max(0, minC - pad); maxC = Math.min(w - 1, maxC + pad);
+  minR = Math.max(0, minR - pad); maxR = Math.min(h - 1, maxR + pad);
+  const cw = maxC - minC + 1, ch = maxR - minR + 1;
+
+  const img = document.createElement('canvas');
+  img.width = cw; img.height = ch;
+  const ictx = img.getContext('2d'), id = ictx.createImageData(cw, ch);
+  for (let py = 0; py < ch; py++) {
+    const r = maxR - py;                    // 이미지 위쪽 = 격자 큰 row
+    for (let px = 0; px < cw; px++) {
+      const v = d[r * w + minC + px];
+      const g = v < 0 ? 40 : 235 - Math.min(100, v) * 2.1;   // 미지=어두운 회색, 빈칸=밝음, 장애물=검정
+      const k = (py * cw + px) * 4;
+      id.data[k] = id.data[k + 1] = id.data[k + 2] = g; id.data[k + 3] = 255;
+    }
+  }
+  ictx.putImageData(id, 0, 0);
+
+  const first = !map;
+  map = { w, h, res, ox: origin.position.x, oy: origin.position.y, img,
+          cx0: minC, cy0: h - 1 - maxR, cw, ch };
+  $('mapMsg').textContent = '';
+  if (first) fit();
+  draw();
+}
+
+// ───────────────────────── 그리기 ─────────────────────────
+function resize() {
+  const dpr = window.devicePixelRatio || 1, r = canvas.getBoundingClientRect();
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+function fit() {
+  if (!map) return;
+  const r = canvas.getBoundingClientRect();
+  view.s = Math.min(r.width / map.cw, r.height / map.ch) * 0.95;
+  view.tx = (r.width - view.s * map.cw) / 2 - view.s * map.cx0;
+  view.ty = (r.height - view.s * map.ch) / 2 - view.s * map.cy0;
+  draw();
+}
+function zoomAt(sx, sy, f) {
+  const [ix, iy] = s2i(sx, sy);
+  view.s = Math.max(0.2, Math.min(60, view.s * f));
+  view.tx = sx - view.s * ix; view.ty = sy - view.s * iy;
+  draw();
+}
+
+function arrow(x, y, yaw, color, len) {
+  const [sx, sy] = w2s(x, y);
+  const L = Math.max(18, len / map.res * view.s);
+  const ex = sx + Math.cos(yaw) * L, ey = sy - Math.sin(yaw) * L;   // 화면 y는 반대
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+  const a = Math.atan2(ey - sy, ex - sx);
+  ctx.beginPath(); ctx.moveTo(ex, ey);
+  ctx.lineTo(ex - 10 * Math.cos(a - 0.45), ey - 10 * Math.sin(a - 0.45));
+  ctx.lineTo(ex - 10 * Math.cos(a + 0.45), ey - 10 * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(sx, sy, 5, 0, 7); ctx.fill();
+}
+
+let raf = 0;
+function draw() { if (!raf) raf = requestAnimationFrame(render); }
+function render() {
+  raf = 0;
+  const r = canvas.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  if (!map) return;
+
+  ctx.imageSmoothingEnabled = false;
+  const [mx, my] = i2s(map.cx0, map.cy0);
+  ctx.drawImage(map.img, mx, my, map.cw * view.s, map.ch * view.s);
+
+  if (plan.length > 1) {                       // 전역 경로
+    ctx.strokeStyle = '#3d8bfd'; ctx.lineWidth = 2.5; ctx.beginPath();
+    plan.forEach(([x, y], i) => { const [sx, sy] = w2s(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.stroke();
+  }
+  presets.forEach(p => {                       // 저장된 목적지
+    const [sx, sy] = w2s(p.x, p.y);
+    ctx.fillStyle = '#e0a63a'; ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill();
+    ctx.font = '11px sans-serif'; ctx.fillText(p.name, sx + 6, sy - 6);
+  });
+  if (goal) arrow(goal.x, goal.y, goal.yaw, '#2fb67c', 0.4);
+
+  if (robot) {                                 // 로봇
+    const [sx, sy] = w2s(robot.x, robot.y);
+    const R = Math.max(7, ROBOT_RADIUS / map.res * view.s);
+    ctx.fillStyle = 'rgba(229,83,75,.25)'; ctx.strokeStyle = '#e5534b'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sx, sy, R, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(robot.yaw) * R * 1.6, sy - Math.sin(robot.yaw) * R * 1.6); ctx.stroke();
+  }
+
+  if (drag && drag.kind !== 'pan') {           // 드래그 중인 화살표 미리보기
+    arrow(drag.x, drag.y, drag.yaw, drag.kind === 'goal' ? '#3d8bfd' : '#b07cff', 0.5);
+  }
+}
+
+// ───────────────────────── 입력 ─────────────────────────
+function setMode(m) {
+  mode = (mode === m) ? 'pan' : m;
+  $('modeGoal').classList.toggle('on', mode === 'goal');
+  $('modeInit').classList.toggle('on', mode === 'init');
+  $('hint').textContent = {
+    pan:  '드래그: 지도 이동 · 휠: 확대/축소',
+    goal: '목적지: 클릭한 채로 드래그해 방향 지정 후 놓기',
+    init: '초기 위치: 로봇 실제 위치를 클릭 → 앞쪽 방향으로 드래그',
+  }[mode];
+  canvas.style.cursor = mode === 'pan' ? 'grab' : 'crosshair';
+}
+$('modeGoal').onclick = () => setMode('goal');
+$('modeInit').onclick = () => setMode('init');
+
+function localXY(e) { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+canvas.addEventListener('pointerdown', e => {
+  if (!map) return;
+  canvas.setPointerCapture(e.pointerId);
+  const [sx, sy] = localXY(e);
+  if (mode === 'pan') { drag = { kind: 'pan', sx, sy, tx: view.tx, ty: view.ty }; return; }
+  const [x, y] = s2w(sx, sy);
+  // 드래그 없이 클릭만 하면: 로봇에서 목표를 바라보는 방향
+  const yaw = robot ? Math.atan2(y - robot.y, x - robot.x) : 0;
+  drag = { kind: mode, sx, sy, x, y, yaw, moved: false };
+  draw();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const [sx, sy] = localXY(e);
+  if (drag.kind === 'pan') {
+    view.tx = drag.tx + sx - drag.sx; view.ty = drag.ty + sy - drag.sy;
+  } else if (Math.hypot(sx - drag.sx, sy - drag.sy) > 8) {
+    drag.moved = true;
+    drag.yaw = Math.atan2(-(sy - drag.sy), sx - drag.sx);
+  }
+  draw();
+});
+canvas.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.kind === 'goal') sendGoal(d.x, d.y, d.yaw);
+  if (d.kind === 'init') sendInitPose(d.x, d.y, d.yaw);
+  if (d.kind !== 'pan') setMode(d.kind);   // 한 번 쓰고 이동 모드로 복귀 (RViz와 동일)
+  draw();
+});
+canvas.addEventListener('pointercancel', () => { drag = null; draw(); });
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const [sx, sy] = localXY(e);
+  zoomAt(sx, sy, e.deltaY < 0 ? 1.15 : 1 / 1.15);
+}, { passive: false });
+$('zIn').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.4); };
+$('zOut').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / 1.4); };
+$('zFit').onclick = fit;
+
+// ───────────────────────── 명령 ─────────────────────────
+function connected() {
+  if (ros && ros.isConnected) return true;
+  toast('ROS에 연결되어 있지 않습니다'); return false;
+}
+function sendGoal(x, y, yaw) {
+  if (!connected()) return;
+  pubs.goal.publish({ header: { frame_id: 'map' },
+    pose: { position: { x, y, z: 0 }, orientation: quat(yaw) } });
+  goal = { x, y, yaw }; lastGoal = goal;
+  updateText(); draw();
+  toast(`목적지 전송: ${x.toFixed(2)}, ${y.toFixed(2)}`);
+}
+function sendInitPose(x, y, yaw) {
+  if (!connected()) return;
+  const cov = new Array(36).fill(0);
+  cov[0] = 0.25; cov[7] = 0.25; cov[35] = 0.06853891945200942;   // RViz 2D Pose Estimate 기본값
+  pubs.init.publish({ header: { frame_id: 'map' },
+    pose: { pose: { position: { x, y, z: 0 }, orientation: quat(yaw) }, covariance: cov } });
+  toast('초기 위치 설정 완료');
+}
+$('stopBtn').onclick = () => {
+  if (!connected()) return;
+  pubs.cancel.publish({});                        // 빈 GoalID = 모든 목표 취소
+  const zero = { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } };
+  for (let i = 0; i < 5; i++) setTimeout(() => pubs.cmd.publish(zero), i * 100);
+  plan = []; draw();
+  toast('주행 취소');
+};
+
+function updateText() {
+  $('poseText').textContent = fmt(robot);
+  $('goalText').textContent = fmt(goal);
+  $('distText').textContent = (robot && goal) ? Math.hypot(goal.x - robot.x, goal.y - robot.y).toFixed(2) + ' m' : '-';
+}
+
+// ───────────────────────── 저장된 목적지 ─────────────────────────
+// 브라우저(localStorage)에 저장. 비어 있으면 web/presets.json 을 기본값으로 불러옴.
+let presets = [], lastGoal = null;
+function savePresets() { localStorage.setItem('limo.presets', JSON.stringify(presets)); renderPresets(); draw(); }
+function renderPresets() {
+  const box = $('presets'); box.innerHTML = '';
+  if (!presets.length) { box.innerHTML = '<div class="empty">저장된 목적지가 없습니다</div>'; return; }
+  presets.forEach((p, i) => {
+    const row = document.createElement('div'); row.className = 'preset';
+    const go = document.createElement('button'); go.className = 'go';
+    go.textContent = p.name;
+    const sm = document.createElement('small'); sm.textContent = `${p.x.toFixed(1)}, ${p.y.toFixed(1)}`; go.appendChild(sm);
+    go.onclick = () => sendGoal(p.x, p.y, p.yaw);
+    const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.title = '삭제';
+    del.onclick = () => { if (confirm(`'${p.name}' 삭제?`)) { presets.splice(i, 1); savePresets(); } };
+    row.append(go, del); box.appendChild(row);
+  });
+}
+function addPreset(p) {
+  if (!p) { toast('저장할 위치가 없습니다'); return; }
+  const name = prompt('이름', `지점 ${presets.length + 1}`);
+  if (!name) return;
+  presets.push({ name, x: +p.x.toFixed(3), y: +p.y.toFixed(3), yaw: +p.yaw.toFixed(3) });
+  savePresets();
+}
+$('saveGoal').onclick = () => addPreset(lastGoal || goal);
+$('saveHere').onclick = () => addPreset(robot);
+$('exportP').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(presets, null, 2)], { type: 'application/json' }));
+  a.download = 'presets.json'; a.click();
+};
+$('importP').onclick = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    try { const arr = JSON.parse(await inp.files[0].text()); if (!Array.isArray(arr)) throw 0; presets = arr; savePresets(); toast('가져오기 완료'); }
+    catch (e) { toast('JSON 형식이 올바르지 않습니다'); }
+  };
+  inp.click();
+};
+(async () => {
+  const saved = localStorage.getItem('limo.presets');
+  if (saved) presets = JSON.parse(saved);
+  else { try { const r = await fetch('presets.json'); if (r.ok) presets = await r.json(); } catch (e) {} }
+  renderPresets(); draw();
+})();
+
+// ───────────────────────── 맵 저장 / 목록 ─────────────────────────
+// web_server.py 의 /api/maps 사용 (file:// 로 열면 동작하지 않음)
+let serverMode = 'navigation', activeMap = '';
+const pad2 = n => String(n).padStart(2, '0');
+function suggestName() {
+  const d = new Date();
+  return `map_${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+}
+function fmtTime(t) {
+  const d = new Date(t * 1000);
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+async function loadMaps() {
+  let r;
+  try { r = await (await fetch('api/maps')).json(); }
+  catch (e) { $('mapList').innerHTML = '<div class="empty">맵 목록을 불러올 수 없습니다 (web_server 로 접속했는지 확인)</div>'; return; }
+  serverMode = r.mode; activeMap = r.active;
+  document.body.classList.toggle('mapping', serverMode === 'mapping');
+  const b = $('modeBadge');
+  b.textContent = serverMode === 'mapping' ? '맵 작성 중' : `주행용: ${activeMap || '-'}`;
+  b.className = 'badge' + (serverMode === 'mapping' ? ' mapping' : '');
+  if (serverMode === 'mapping') $('hint').textContent = '맵 작성 중 · 로봇을 천천히 움직여 지도를 채운 뒤 [저장]';
+
+  const box = $('mapList'); box.innerHTML = '';
+  if (!r.maps.length) { box.innerHTML = '<div class="empty">저장된 맵이 없습니다</div>'; return; }
+  r.maps.forEach(m => {
+    const el = document.createElement('div'); el.className = 'mapItem';
+    el.title = '클릭: 이 맵으로 주행하는 명령 복사';
+    const left = document.createElement('span'); left.textContent = m.name;
+    if (m.active) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = '● 사용 중'; left.appendChild(t); }
+    const right = document.createElement('small'); right.textContent = fmtTime(m.mtime);
+    el.append(left, right);
+    el.onclick = () => {
+      const cmd = `roslaunch limo_bringup limo_navigation_diff_web.launch map:=${m.name}`;
+      (navigator.clipboard ? navigator.clipboard.writeText(cmd) : Promise.reject())
+        .then(() => toast('명령 복사됨: ' + cmd), () => prompt('이 명령으로 실행하세요', cmd));
+    };
+    box.appendChild(el);
+  });
+}
+
+async function saveMap(overwrite = false) {
+  const name = $('mapName').value.trim();
+  if (!/^[A-Za-z0-9_\-]{1,64}$/.test(name)) { toast('이름은 영문/숫자/_/- 만 가능합니다'); return; }
+  if (!map) { toast('저장할 지도가 아직 없습니다'); return; }
+  const btn = $('saveMap'); btn.disabled = true; btn.textContent = '저장 중…';
+  try {
+    const res = await fetch('api/maps/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, overwrite }) });
+    const r = await res.json();
+    if (res.status === 409 && r.exists) {
+      const warn = name === activeMap ? '\n\n⚠ 지금 주행에 사용 중인 맵입니다.' : '';
+      if (confirm(`'${name}' 맵이 이미 있습니다.\n덮어쓸까요? (기존 맵은 maps/backup/ 으로 이동)${warn}`)) {
+        btn.disabled = false; btn.textContent = '💾 저장';
+        return await saveMap(true);
+      }
+      return;
+    }
+    if (!res.ok) { toast('저장 실패: ' + (r.error || res.status)); return; }
+    toast(`'${name}' 저장 완료` + (r.backup && r.backup.length ? ' (기존 맵 백업됨)' : ''));
+    $('mapName').value = suggestName();
+    loadMaps();
+  } catch (e) {
+    toast('저장 실패: 서버에 연결할 수 없습니다');
+  } finally {
+    btn.disabled = false; btn.textContent = '💾 저장';
+  }
+}
+$('saveMap').onclick = () => saveMap(false);
+$('mapName').value = suggestName();
+loadMaps();
+
+// ───────────────────────── 기타 ─────────────────────────
+let toastT = 0;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2000);
+}
+new ResizeObserver(resize).observe(canvas);
+setMode('pan'); mode = 'pan';
+if (typeof ROSLIB === 'undefined') {
+  $('mapMsg').textContent = 'roslib.min.js 를 불러오지 못했습니다 (web/ 폴더 확인)';
+} else connect();
+</script>
+</body>
